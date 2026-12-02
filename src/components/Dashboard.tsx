@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { MutationRecord } from '../types';
 import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
-import { Battery, Zap, AlertTriangle, Calendar, Timer, Filter, Activity, TrendingUp, Sparkles, Clock, CheckCircle, Download } from 'lucide-react';
+import { Battery, Zap, AlertTriangle, Calendar, Timer, Filter, Activity, TrendingUp, Sparkles, Clock, CheckCircle, Download, ArrowRight } from 'lucide-react';
 import MonthlySummary from './MonthlySummary';
 
 interface DashboardProps {
@@ -9,15 +9,18 @@ interface DashboardProps {
   lowThreshold: number;
   kwhTariff?: number;
   activeTab?: 'dashboard' | 'prediction';
+  onOpenPredictionTab?: () => void;
 }
 
 export default function Dashboard({ 
   mutations, 
   lowThreshold, 
   kwhTariff = 1444.7, 
-  activeTab = 'dashboard'
+  activeTab = 'dashboard',
+  onOpenPredictionTab
 }: DashboardProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [predictionBasis, setPredictionBasis] = useState<'overall' | '30d' | '7d'>('overall');
 
   const formatRupiah = (num: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -502,6 +505,91 @@ export default function Dashboard({
     };
   }, [currentKwh, averageDailyUsage30Days, sortedMutations]);
 
+  // Prediksi token habis di Dashboard berdasarkan rata-rata pemakaian harian
+  const dashboardPrediction = useMemo(() => {
+    const rateByBasis = {
+      overall: overallAverageUsage,
+      '30d': averageDailyUsage30Days,
+      '7d': averageDailyUsage,
+    };
+    const basisLabels = {
+      overall: 'Rata-rata Keseluruhan',
+      '30d': 'Rata-rata 30 Hari',
+      '7d': 'Rata-rata 7 Hari',
+    };
+
+    const dailyRate = rateByBasis[predictionBasis];
+    const basisLabel = basisLabels[predictionBasis];
+
+    if (mutations.length === 0 || dailyRate <= 0) {
+      return {
+        hasData: false,
+        dailyRate,
+        basisLabel,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        depletionDateStr: '-',
+        lowThresholdDays: null as number | null,
+        status: 'unknown' as const,
+      };
+    }
+
+    if (currentKwh <= 0) {
+      return {
+        hasData: true,
+        dailyRate,
+        basisLabel,
+        daysRemaining: 0,
+        hoursRemaining: 0,
+        depletionDateStr: 'Hari ini (Saldo 0 kWh)',
+        lowThresholdDays: 0,
+        status: 'critical' as const,
+      };
+    }
+
+    const rawDays = currentKwh / dailyRate;
+    const daysRemaining = parseFloat(rawDays.toFixed(1));
+    const hoursRemaining = Math.round(rawDays * 24);
+    const depletionDate = new Date(Date.now() + rawDays * 24 * 60 * 60 * 1000);
+    const depletionDateStr = depletionDate.toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const lowThresholdDays =
+      currentKwh > lowThreshold
+        ? parseFloat(((currentKwh - lowThreshold) / dailyRate).toFixed(1))
+        : 0;
+
+    let status: 'critical' | 'warning' | 'safe' = 'safe';
+    if (daysRemaining <= 3 || currentKwh <= lowThreshold) {
+      status = 'critical';
+    } else if (daysRemaining <= 10) {
+      status = 'warning';
+    }
+
+    return {
+      hasData: true,
+      dailyRate,
+      basisLabel,
+      daysRemaining,
+      hoursRemaining,
+      depletionDateStr,
+      lowThresholdDays,
+      status,
+    };
+  }, [
+    mutations.length,
+    currentKwh,
+    lowThreshold,
+    overallAverageUsage,
+    averageDailyUsage30Days,
+    averageDailyUsage,
+    predictionBasis,
+  ]);
+
   return (
     <div className="space-y-6">
       {activeTab === 'dashboard' && (
@@ -614,6 +702,160 @@ export default function Dashboard({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Kartu Prediksi Token Habis di Dashboard */}
+      <div className={`p-5 rounded-2xl border shadow-sm transition-all hover:shadow-md ${
+        dashboardPrediction.status === 'critical'
+          ? 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/60'
+          : dashboardPrediction.status === 'warning'
+            ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/60'
+            : dashboardPrediction.status === 'safe'
+              ? 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800'
+              : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800'
+      }`}>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/70">
+          <div className="flex items-center gap-3">
+            <div className={`p-2.5 rounded-xl ${
+              dashboardPrediction.status === 'critical'
+                ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400'
+                : dashboardPrediction.status === 'warning'
+                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400'
+                  : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400'
+            }`}>
+              <Timer className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 tracking-tight">
+                  Prediksi Token Habis
+                </h3>
+                {dashboardPrediction.hasData && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    dashboardPrediction.status === 'critical'
+                      ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300'
+                      : dashboardPrediction.status === 'warning'
+                        ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                  }`}>
+                    {dashboardPrediction.status === 'critical'
+                      ? 'Kritis • Segera Top Up'
+                      : dashboardPrediction.status === 'warning'
+                        ? 'Waspada'
+                        : 'Saldo Aman'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Estimasi kapan saldo kWh habis berdasarkan rata-rata pemakaian harian
+              </p>
+            </div>
+          </div>
+
+          {/* Basis Rata-rata Selector */}
+          <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-950/60 p-1 rounded-xl border border-slate-200/60 dark:border-slate-800 self-start sm:self-auto">
+            {([
+              { id: 'overall', label: 'Keseluruhan' },
+              { id: '30d', label: '30 Hari' },
+              { id: '7d', label: '7 Hari' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPredictionBasis(opt.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  predictionBasis === opt.id
+                    ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {dashboardPrediction.hasData ? (
+          <div className="mt-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 bg-slate-50/90 dark:bg-slate-950/50 rounded-xl border border-slate-100 dark:border-slate-800/70">
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
+                  Estimasi Bertahan
+                </span>
+                <div className={`text-2xl font-black mt-1 ${
+                  dashboardPrediction.status === 'critical'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : dashboardPrediction.status === 'warning'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {currentKwh <= 0
+                    ? '0 Hari'
+                    : dashboardPrediction.daysRemaining < 1
+                      ? `~${Math.max(1, dashboardPrediction.hoursRemaining)} Jam`
+                      : `${dashboardPrediction.daysRemaining} Hari`}
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                  {currentKwh > 0 && dashboardPrediction.daysRemaining < 1
+                    ? `(${dashboardPrediction.daysRemaining} hari)`
+                    : 'dari sekarang'}
+                </span>
+              </div>
+
+              <div className="p-3.5 bg-slate-50/90 dark:bg-slate-950/50 rounded-xl border border-slate-100 dark:border-slate-800/70">
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  Perkiraan Tanggal Habis
+                </span>
+                <div className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100 mt-1.5 leading-snug">
+                  {dashboardPrediction.depletionDateStr}
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-1">
+                  {dashboardPrediction.lowThresholdDays !== null && dashboardPrediction.lowThresholdDays > 0
+                    ? `Sentuh batas rendah (${lowThreshold} kWh) ±${dashboardPrediction.lowThresholdDays} hari`
+                    : currentKwh <= lowThreshold && currentKwh > 0
+                      ? `Sudah di bawah batas rendah (${lowThreshold} kWh)`
+                      : 'Perlu pengisian ulang segera'}
+                </span>
+              </div>
+
+              <div className="p-3.5 bg-slate-50/90 dark:bg-slate-950/50 rounded-xl border border-slate-100 dark:border-slate-800/70 flex flex-col justify-between">
+                <div>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
+                    Basis Perhitungan
+                  </span>
+                  <div className="text-sm font-extrabold text-indigo-600 dark:text-indigo-400 mt-1.5">
+                    {dashboardPrediction.dailyRate.toFixed(2)} kWh/hari
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                    {dashboardPrediction.basisLabel} • Sisa {currentKwh.toFixed(2)} kWh
+                  </span>
+                </div>
+                {onOpenPredictionTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenPredictionTab}
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer self-start"
+                  >
+                    Lihat Analisis Proyeksi
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Rumus: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentKwh.toFixed(2)} kWh ÷ {dashboardPrediction.dailyRate.toFixed(2)} kWh/hari = {dashboardPrediction.daysRemaining} hari</span> (estimasi biaya harian ≈ {formatRupiah(dashboardPrediction.dailyRate * kwhTariff)}/hari).
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/40 border border-slate-100 dark:border-slate-800/60 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <Activity className="h-4 w-4 text-slate-400 shrink-0" />
+            <span>
+              Belum ada data konsumsi harian pada periode {dashboardPrediction.basisLabel.toLowerCase()} untuk menghitung prediksi token habis.
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Kartu Ringkasan Bulanan */}

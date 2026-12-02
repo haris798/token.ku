@@ -673,6 +673,7 @@ export default function App() {
                 lowThreshold={settings?.lowThreshold || 15.0} 
                 kwhTariff={settings?.kwhTariff || 1444.7} 
                 activeTab="dashboard"
+                onOpenPredictionTab={() => setActiveTab('prediction')}
               />
             )}
             {activeTab === 'prediction' && (
