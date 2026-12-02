@@ -72,12 +72,33 @@ export default function Dashboard({
   }, [mutations]);
 
   // Current stats
-  const currentKwh = useMemo(() => {
-    if (mutations.length === 0) return 0;
+  const latestRecord = useMemo(() => {
+    if (mutations.length === 0) return null;
     // Get latest by date
-    const latest = [...mutations].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
-    return latest.remainingKwh;
+    return [...mutations].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
   }, [mutations]);
+
+  const currentKwh = latestRecord ? latestRecord.remainingKwh : 0;
+
+  const latestRecordDateTimeStr = useMemo(() => {
+    if (!latestRecord) return null;
+    return new Date(latestRecord.timestamp).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }, [latestRecord]);
+
+  const latestRecordDateStr = useMemo(() => {
+    if (!latestRecord) return null;
+    return new Date(latestRecord.timestamp).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  }, [latestRecord]);
 
 
   const isLow = currentKwh <= lowThreshold;
@@ -511,7 +532,7 @@ export default function Dashboard({
     };
   }, [currentKwh, averageDailyUsage30Days, sortedMutations]);
 
-  // Prediksi token habis di Dashboard berdasarkan rata-rata pemakaian harian
+  // Prediksi token habis di Dashboard berdasarkan rata-rata pemakaian harian (dihitung dari tgl catat terakhir)
   const dashboardPrediction = useMemo(() => {
     const rateByBasis = {
       overall: overallAverageUsage,
@@ -532,6 +553,7 @@ export default function Dashboard({
         hasData: false,
         dailyRate,
         basisLabel,
+        anchorDateStr: latestRecordDateStr,
         daysRemaining: 0,
         hoursRemaining: 0,
         depletionDateStr: '-',
@@ -545,18 +567,22 @@ export default function Dashboard({
         hasData: true,
         dailyRate,
         basisLabel,
+        anchorDateStr: latestRecordDateStr,
         daysRemaining: 0,
         hoursRemaining: 0,
-        depletionDateStr: 'Hari ini (Saldo 0 kWh)',
+        depletionDateStr: latestRecordDateStr
+          ? `${latestRecordDateStr} (Saldo 0 kWh)`
+          : 'Saldo 0 kWh',
         lowThresholdDays: 0,
         status: 'critical' as const,
       };
     }
 
+    const anchorTime = latestRecord ? new Date(latestRecord.timestamp).getTime() : Date.now();
     const rawDays = currentKwh / dailyRate;
     const daysRemaining = parseFloat(rawDays.toFixed(1));
     const hoursRemaining = Math.round(rawDays * 24);
-    const depletionDate = new Date(Date.now() + rawDays * 24 * 60 * 60 * 1000);
+    const depletionDate = new Date(anchorTime + rawDays * 24 * 60 * 60 * 1000);
     const depletionDateStr = depletionDate.toLocaleDateString('id-ID', {
       weekday: 'long',
       day: 'numeric',
@@ -580,6 +606,7 @@ export default function Dashboard({
       hasData: true,
       dailyRate,
       basisLabel,
+      anchorDateStr: latestRecordDateStr,
       daysRemaining,
       hoursRemaining,
       depletionDateStr,
@@ -588,6 +615,8 @@ export default function Dashboard({
     };
   }, [
     mutations.length,
+    latestRecord,
+    latestRecordDateStr,
     currentKwh,
     lowThreshold,
     overallAverageUsage,
@@ -651,8 +680,12 @@ export default function Dashboard({
                 {currentKwh.toFixed(2)}
                 <span className="text-lg font-medium ml-1">kWh</span>
               </div>
-              <div className="text-xs font-bold opacity-85 mt-1 flex items-center gap-1">
+              <div className="text-xs font-bold opacity-85 mt-1.5 flex flex-wrap items-center gap-1.5">
                 <span className="bg-slate-950/10 dark:bg-white/10 px-2 py-0.5 rounded">Setara {formatRupiah(currentKwh * kwhTariff)}</span>
+                <span className="inline-flex items-center gap-1 bg-slate-950/10 dark:bg-white/10 px-2 py-0.5 rounded">
+                  <Calendar className="h-3 w-3 opacity-80" />
+                  Tgl Catat: {latestRecordDateTimeStr ?? '-'}
+                </span>
               </div>
             </div>
             <div className={`p-3 rounded-xl ${isLow ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400' : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400'}`}>
@@ -754,6 +787,7 @@ export default function Dashboard({
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Estimasi kapan saldo kWh habis berdasarkan rata-rata pemakaian harian
+                {dashboardPrediction.anchorDateStr ? ` (dihitung dari tgl catat ${dashboardPrediction.anchorDateStr})` : ''}
               </p>
             </div>
           </div>
@@ -803,8 +837,10 @@ export default function Dashboard({
                 </div>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
                   {currentKwh > 0 && dashboardPrediction.daysRemaining < 1
-                    ? `(${dashboardPrediction.daysRemaining} hari)`
-                    : 'dari sekarang'}
+                    ? `(${dashboardPrediction.daysRemaining} hari${dashboardPrediction.anchorDateStr ? ` dari ${dashboardPrediction.anchorDateStr}` : ''})`
+                    : dashboardPrediction.anchorDateStr
+                      ? `dari tgl catat (${dashboardPrediction.anchorDateStr})`
+                      : 'dari tgl catat'}
                 </span>
               </div>
 
@@ -851,7 +887,8 @@ export default function Dashboard({
             </div>
 
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Rumus: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentKwh.toFixed(2)} kWh ÷ {dashboardPrediction.dailyRate.toFixed(2)} kWh/hari = {dashboardPrediction.daysRemaining} hari</span> (estimasi biaya harian ≈ {formatRupiah(dashboardPrediction.dailyRate * kwhTariff)}/hari).
+              Rumus: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentKwh.toFixed(2)} kWh ÷ {dashboardPrediction.dailyRate.toFixed(2)} kWh/hari = {dashboardPrediction.daysRemaining} hari</span>
+              {dashboardPrediction.anchorDateStr ? ` sejak tgl catat ${dashboardPrediction.anchorDateStr}` : ''} (estimasi biaya harian ≈ {formatRupiah(dashboardPrediction.dailyRate * kwhTariff)}/hari).
             </p>
           </div>
         ) : (
