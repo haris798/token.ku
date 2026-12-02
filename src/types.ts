@@ -11,11 +11,21 @@ export interface AppSettings {
   telegramToken: string;
   telegramChatId: string;
   lowThreshold: number; // Low threshold in kWh (e.g., 10 or 15)
-  kwhTariff?: number; // Price per kWh (e.g., 14444.7)
+  kwhTariff?: number; // Price per kWh (e.g., 1444.7)
   telegramEnabled: boolean;
   theme?: 'light' | 'dark';
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseEmail?: string;
   supabasePassword?: string;
+  reminderEnabled?: boolean;
+  reminderTime?: string; // HH:mm format, e.g., '20:00'
+  reminderTelegramEnabled?: boolean;
+  telegramSummarySchedule?: 'off' | 'weekly' | 'monthly';
+}
+
+export interface PendingSyncQueue {
+  adds: string[]; // Local record IDs or timestamps waiting to sync
+  deletes: Array<{ id?: string; timestamp: string }>; // Deleted records waiting to delete on Supabase
+  settingsPending: boolean;
 }

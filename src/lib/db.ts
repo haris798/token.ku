@@ -1,4 +1,4 @@
-import { MutationRecord, AppSettings } from '../types';
+import { MutationRecord, AppSettings, PendingSyncQueue } from '../types';
 import { getRoomDatabase } from './roomDb';
 import { ensureSupabaseSession } from './supabaseAuth';
 
@@ -34,7 +34,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   supabaseUrl: ((import.meta as any).env.SUPABASE_URL as string) || ((import.meta as any).env.VITE_SUPABASE_URL as string) || '',
   supabaseAnonKey: ((import.meta as any).env.SUPABASE_KEY as string) || ((import.meta as any).env.VITE_SUPABASE_ANON_KEY as string) || ((import.meta as any).env.VITE_SUPABASE_KEY as string) || '',
   supabaseEmail: ((import.meta as any).env.SUPABASE_USER as string) || ((import.meta as any).env.VITE_SUPABASE_USER as string) || '',
-  supabasePassword: ((import.meta as any).env.SUPABASE_PASS as string) || ((import.meta as any).env.VITE_SUPABASE_PASS as string) || ''
+  supabasePassword: ((import.meta as any).env.SUPABASE_PASS as string) || ((import.meta as any).env.VITE_SUPABASE_PASS as string) || '',
+  reminderEnabled: false,
+  reminderTime: '20:00',
+  reminderTelegramEnabled: false,
+  telegramSummarySchedule: 'off'
 };
 
 // --- Settings Operations ---
@@ -235,6 +239,113 @@ export async function syncLocalStorageWithRoomDb(): Promise<void> {
   }
 }
 
+// --- Offline Sync Queue Operations ---
+
+const SYNC_QUEUE_KEY = 'tokenpro_sync_queue';
+const LAST_SYNC_KEY = 'tokenpro_last_synced_at';
+
+export function loadPendingSyncQueue(): PendingSyncQueue {
+  try {
+    const raw = localStorage.getItem(SYNC_QUEUE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        adds: Array.isArray(parsed.adds) ? parsed.adds : [],
+        deletes: Array.isArray(parsed.deletes) ? parsed.deletes : [],
+        settingsPending: Boolean(parsed.settingsPending),
+      };
+    }
+  } catch (e) {
+    console.warn('Failed to parse pending sync queue:', e);
+  }
+  return { adds: [], deletes: [], settingsPending: false };
+}
+
+export function savePendingSyncQueue(queue: PendingSyncQueue): void {
+  try {
+    localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue));
+  } catch (e) {
+    console.warn('Failed to save pending sync queue:', e);
+  }
+}
+
+export function queuePendingAdd(timestamp: string): PendingSyncQueue {
+  const queue = loadPendingSyncQueue();
+  if (!queue.adds.includes(timestamp)) {
+    queue.adds.push(timestamp);
+    savePendingSyncQueue(queue);
+  }
+  return queue;
+}
+
+export function removePendingAdd(timestamp: string): PendingSyncQueue {
+  const queue = loadPendingSyncQueue();
+  queue.adds = queue.adds.filter((t) => t !== timestamp);
+  savePendingSyncQueue(queue);
+  return queue;
+}
+
+export function queuePendingDelete(record: { id?: string; timestamp: string }): PendingSyncQueue {
+  const queue = loadPendingSyncQueue();
+  const wasOnlyLocal = queue.adds.includes(record.timestamp);
+  queue.adds = queue.adds.filter((t) => t !== record.timestamp);
+
+  // Only queue remote deletion if the record wasn't strictly a local-only unsynced add
+  if (!wasOnlyLocal && !(record.id && record.id.startsWith('local-'))) {
+    const exists = queue.deletes.some(
+      (d) => (record.id && d.id === record.id) || d.timestamp === record.timestamp
+    );
+    if (!exists) {
+      queue.deletes.push({ id: record.id, timestamp: record.timestamp });
+    }
+  }
+  savePendingSyncQueue(queue);
+  return queue;
+}
+
+export function markSettingsPending(pending: boolean): PendingSyncQueue {
+  const queue = loadPendingSyncQueue();
+  queue.settingsPending = pending;
+  savePendingSyncQueue(queue);
+  return queue;
+}
+
+export function getLastSyncedAt(): string | null {
+  try {
+    return localStorage.getItem(LAST_SYNC_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastSyncedAt(isoString?: string): string {
+  const ts = isoString || new Date().toISOString();
+  try {
+    localStorage.setItem(LAST_SYNC_KEY, ts);
+  } catch (e) {
+    console.warn('Failed to save last synced timestamp:', e);
+  }
+  return ts;
+}
+
+export function countPendingSyncItems(
+  mutations: MutationRecord[],
+  hasSupabaseConfig: boolean
+): number {
+  if (!hasSupabaseConfig) return 0;
+  const queue = loadPendingSyncQueue();
+  const pendingAddSet = new Set(queue.adds);
+
+  let unsyncedMutations = 0;
+  for (const m of mutations) {
+    if ((m.id && m.id.startsWith('local-')) || pendingAddSet.has(m.timestamp)) {
+      unsyncedMutations++;
+    }
+  }
+
+  return unsyncedMutations + queue.deletes.length + (queue.settingsPending ? 1 : 0);
+}
+
 // --- Supabase Database Operations (Direct Rest API) ---
 
 export async function getSupabaseHeaders(key: string, prefer?: string): Promise<Record<string, string>> {
@@ -308,11 +419,16 @@ export async function saveSupabaseMutation(
 export async function deleteSupabaseMutation(
   url: string,
   key: string,
-  timestamp: string
+  identifier: string
 ): Promise<void> {
   const cleanUrl = url.replace(/\/$/, '');
   const headers = await getSupabaseHeaders(key);
-  const response = await fetch(`${cleanUrl}/rest/v1/token_mutations?timestamp=eq.${encodeURIComponent(timestamp)}`, {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+  const queryParam = isUuid
+    ? `id=eq.${encodeURIComponent(identifier)}`
+    : `timestamp=eq.${encodeURIComponent(identifier)}`;
+
+  const response = await fetch(`${cleanUrl}/rest/v1/token_mutations?${queryParam}`, {
     method: 'DELETE',
     headers
   });

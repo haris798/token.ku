@@ -1,8 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { AppSettings } from '../types';
-import { sendTelegramNotification } from '../lib/telegram';
+import { AppSettings, MutationRecord } from '../types';
+import { sendTelegramNotification, buildTelegramReminderMessage } from '../lib/telegram';
 import { saveSupabaseSettings, loadSupabaseMutations, loadSupabaseSettings } from '../lib/db';
-import { Settings, Save, Send, AlertCircle, CheckCircle2, Database, Loader2, Copy, Download, Upload, FileCode, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  isNotificationSupported,
+  getNotificationPermission,
+  requestNotificationPermission,
+  showLocalBrowserNotification,
+} from '../lib/reminders';
+import { Settings, Save, Send, AlertCircle, CheckCircle2, Database, Loader2, Copy, Download, Upload, FileCode, ChevronDown, ChevronUp, Bell, CalendarClock, FileBarChart } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 interface SettingsPanelProps {
@@ -12,9 +18,22 @@ interface SettingsPanelProps {
   onSeedSampleData?: () => Promise<void>;
   isLoading: boolean;
   onMirrorAllToSupabase?: (url: string, key: string) => Promise<{ successCount: number; failedCount: number }>;
+  onSendTelegramSummary?: (period: 'weekly' | 'monthly') => Promise<void> | void;
+  isSendingSummary?: boolean;
+  lastRecord?: MutationRecord | null;
 }
 
-export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSeedSampleData, isLoading, onMirrorAllToSupabase }: SettingsPanelProps) {
+export default function SettingsPanel({
+  settings,
+  onSave,
+  onAutoSaveLocal,
+  onSeedSampleData,
+  isLoading,
+  onMirrorAllToSupabase,
+  onSendTelegramSummary,
+  isSendingSummary = false,
+  lastRecord = null,
+}: SettingsPanelProps) {
   const [telegramToken, setTelegramToken] = useState(settings.telegramToken);
   const [telegramChatId, setTelegramChatId] = useState(settings.telegramChatId);
   const [lowThreshold, setLowThreshold] = useState(settings.lowThreshold);
@@ -25,6 +44,16 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
   const [supabaseAnonKey, setSupabaseAnonKey] = useState(settings.supabaseAnonKey || '');
   const [supabaseEmail, setSupabaseEmail] = useState(settings.supabaseEmail || '');
   const [supabasePassword, setSupabasePassword] = useState(settings.supabasePassword || '');
+  const [reminderEnabled, setReminderEnabled] = useState(settings.reminderEnabled ?? false);
+  const [reminderTime, setReminderTime] = useState(settings.reminderTime || '20:00');
+  const [reminderTelegramEnabled, setReminderTelegramEnabled] = useState(settings.reminderTelegramEnabled ?? false);
+  const [telegramSummarySchedule, setTelegramSummarySchedule] = useState<'off' | 'weekly' | 'monthly'>(
+    settings.telegramSummarySchedule || 'off'
+  );
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
+  const [testingReminder, setTestingReminder] = useState(false);
 
   const [activeSubTab, setActiveSubTab] = useState<'basic' | 'telegram' | 'supabase' | 'room'>('basic');
   const [showSql, setShowSql] = useState(false);
@@ -41,6 +70,10 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
     setSupabaseAnonKey(settings.supabaseAnonKey || '');
     setSupabaseEmail(settings.supabaseEmail || '');
     setSupabasePassword(settings.supabasePassword || '');
+    setReminderEnabled(settings.reminderEnabled ?? false);
+    setReminderTime(settings.reminderTime || '20:00');
+    setReminderTelegramEnabled(settings.reminderTelegramEnabled ?? false);
+    setTelegramSummarySchedule(settings.telegramSummarySchedule || 'off');
   }, [settings]);
 
   // Instant live preview of selected theme
@@ -77,12 +110,16 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
           supabaseUrl: supabaseUrl,
           supabaseAnonKey: supabaseAnonKey,
           supabaseEmail: supabaseEmail,
-          supabasePassword: supabasePassword
+          supabasePassword: supabasePassword,
+          reminderEnabled,
+          reminderTime,
+          reminderTelegramEnabled,
+          telegramSummarySchedule,
         });
       }, 500);
       return () => clearTimeout(timer);
     }
-  }, [telegramToken, telegramChatId, lowThreshold, kwhTariff, telegramEnabled, theme, supabaseUrl, supabaseAnonKey, supabaseEmail, supabasePassword, onAutoSaveLocal]);
+  }, [telegramToken, telegramChatId, lowThreshold, kwhTariff, telegramEnabled, theme, supabaseUrl, supabaseAnonKey, supabaseEmail, supabasePassword, reminderEnabled, reminderTime, reminderTelegramEnabled, telegramSummarySchedule, onAutoSaveLocal]);
   
   const [testLoading, setTestLoading] = useState(false);
   const [testStatus, setTestStatus] = useState<{ success: boolean; msg: string } | null>(null);
@@ -115,7 +152,11 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
         supabaseUrl: supabaseUrl.trim(),
         supabaseAnonKey: supabaseAnonKey.trim(),
         supabaseEmail: supabaseEmail.trim(),
-        supabasePassword: supabasePassword.trim()
+        supabasePassword: supabasePassword.trim(),
+        reminderEnabled,
+        reminderTime,
+        reminderTelegramEnabled,
+        telegramSummarySchedule,
       };
 
       let settingsSaved = false;
@@ -156,7 +197,11 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
       supabaseUrl: supabaseUrl.trim(),
       supabaseAnonKey: supabaseAnonKey.trim(),
       supabaseEmail: supabaseEmail.trim(),
-      supabasePassword: supabasePassword.trim()
+      supabasePassword: supabasePassword.trim(),
+      reminderEnabled,
+      reminderTime,
+      reminderTelegramEnabled,
+      telegramSummarySchedule,
     });
   };
 
@@ -188,6 +233,10 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
         supabaseAnonKey: supabaseAnonKey.trim(),
         supabaseEmail: supabaseEmail.trim(),
         supabasePassword: supabasePassword.trim(),
+        reminderEnabled,
+        reminderTime,
+        reminderTelegramEnabled,
+        telegramSummarySchedule,
         exportedAt: new Date().toISOString(),
         appName: "Token.ku"
       };
@@ -385,6 +434,12 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
         if (parsed.supabaseAnonKey !== undefined) setSupabaseAnonKey(parsed.supabaseAnonKey);
         if (parsed.supabaseEmail !== undefined) setSupabaseEmail(parsed.supabaseEmail);
         if (parsed.supabasePassword !== undefined) setSupabasePassword(parsed.supabasePassword);
+        if (parsed.reminderEnabled !== undefined) setReminderEnabled(parsed.reminderEnabled === true);
+        if (parsed.reminderTime !== undefined) setReminderTime(parsed.reminderTime);
+        if (parsed.reminderTelegramEnabled !== undefined) setReminderTelegramEnabled(parsed.reminderTelegramEnabled === true);
+        if (parsed.telegramSummarySchedule === 'off' || parsed.telegramSummarySchedule === 'weekly' || parsed.telegramSummarySchedule === 'monthly') {
+          setTelegramSummarySchedule(parsed.telegramSummarySchedule);
+        }
 
         toast.success('Pengaturan berhasil dimuat dari file JSON! Silakan klik tombol "Simpan Pengaturan" di bagian bawah untuk menyimpan perubahan secara permanen.');
       } catch (err) {
@@ -413,6 +468,45 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
       setTestStatus({ success: true, msg: 'Pesan tes berhasil dikirim ke Telegram!' });
     } else {
       setTestStatus({ success: false, msg: 'Gagal mengirim pesan. Cek kembali Token Bot atau Chat ID Anda.' });
+    }
+  };
+
+  const handleRequestNotifPermission = async () => {
+    const result = await requestNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      toast.success('Izin notifikasi perangkat diaktifkan!');
+    } else if (result === 'denied') {
+      toast.error('Izin notifikasi ditolak di browser. Aktifkan lewat pengaturan situs browser.');
+    } else if (result === 'unsupported') {
+      toast.error('Browser tidak mendukung Notification API. Pengingat tetap tampil di dalam aplikasi.');
+    }
+  };
+
+  const handleTestReminder = async () => {
+    setTestingReminder(true);
+    try {
+      const shownLocal = await showLocalBrowserNotification(
+        '⏰ Tes Pengingat Catat Token.ku',
+        `Pengingat harian dijadwalkan pukul ${reminderTime}. Jangan lupa catat sisa kWh hari ini!`
+      );
+      let sentTele = false;
+      if (reminderTelegramEnabled && telegramEnabled && telegramToken.trim() && telegramChatId.trim() && navigator.onLine) {
+        const msg = buildTelegramReminderMessage(lastRecord ?? null, parseFloat(lowThreshold.toString()) || 15.0);
+        sentTele = await sendTelegramNotification(telegramToken.trim(), telegramChatId.trim(), msg);
+      }
+
+      if (shownLocal && sentTele) {
+        toast.success('Tes pengingat lokal & Telegram berhasil dikirim!');
+      } else if (sentTele) {
+        toast.success('Tes pengingat dikirim ke Telegram!');
+      } else if (shownLocal) {
+        toast.success('Notifikasi pengingat lokal ditampilkan!');
+      } else {
+        toast('Pengingat aktif di dalam aplikasi (izin notifikasi browser belum diberikan).', { icon: '🔔' });
+      }
+    } finally {
+      setTestingReminder(false);
     }
   };
 
@@ -446,7 +540,7 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
             <button
               type="button"
               onClick={() => setActiveSubTab('telegram')}
-              title="Notifikasi Telegram"
+              title="Telegram, Laporan & Pengingat"
               className={`p-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
                 activeSubTab === 'telegram'
                   ? 'bg-indigo-600 text-white shadow-sm'
@@ -637,6 +731,193 @@ export default function SettingsPanel({ settings, onSave, onAutoSaveLocal, onSee
               </div>
             )}
           </div>
+          </div>
+
+          {/* Laporan Berkala Telegram Section */}
+          <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <FileBarChart className="h-4 w-4 text-indigo-500" />
+                  Laporan Ringkasan Telegram
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Kirim laporan total kWh, estimasi biaya, rata-rata harian, & sisa saldo secara instan atau berkala.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                Jadwal Kirim Otomatis (saat aplikasi dibuka & online)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'off', label: 'Nonaktif' },
+                  { id: 'weekly', label: 'Mingguan' },
+                  { id: 'monthly', label: 'Bulanan' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => setTelegramSummarySchedule(opt.id)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      telegramSummarySchedule === opt.id
+                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {onSendTelegramSummary && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isSendingSummary || isLoading || !telegramToken.trim() || !telegramChatId.trim()}
+                  onClick={() => onSendTelegramSummary('weekly')}
+                  className="py-2.5 px-3.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                >
+                  {isSendingSummary ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Kirim Ringkasan Mingguan
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingSummary || isLoading || !telegramToken.trim() || !telegramChatId.trim()}
+                  onClick={() => onSendTelegramSummary('monthly')}
+                  className="py-2.5 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-xs"
+                >
+                  {isSendingSummary ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Kirim Ringkasan Bulanan
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Pengingat Catat Meteran Harian Section */}
+          <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-3.5">
+            <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-100 dark:border-slate-800">
+              <div>
+                <label className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Bell className="h-4 w-4 text-emerald-500" />
+                  Pengingat Catat Meteran Harian
+                </label>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Ingatkan jika hari ini belum ada catatan sisa kWh meter
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => setReminderEnabled(!reminderEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  reminderEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    reminderEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className={`space-y-3 transition-all ${reminderEnabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 mb-1.5">
+                    <CalendarClock className="h-3.5 w-3.5 text-indigo-500" />
+                    Jam Pengingat Harian
+                  </label>
+                  <input
+                    type="time"
+                    disabled={isLoading || !reminderEnabled}
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value || '20:00')}
+                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-700 dark:text-slate-200 text-sm font-semibold outline-none focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 transition-all"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <div className="pr-2">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Kirim juga ke Telegram
+                    </span>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Jika bot Telegram aktif
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isLoading || !reminderEnabled}
+                    onClick={() => setReminderTelegramEnabled(!reminderTelegramEnabled)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      reminderTelegramEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                        reminderTelegramEnabled ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 rounded-xl text-xs">
+                <div>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Notifikasi Browser/PWA: </span>
+                  <span className={`font-bold ${
+                    notifPermission === 'granted'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : notifPermission === 'denied'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                  }`}>
+                    {notifPermission === 'granted'
+                      ? 'Diizinkan'
+                      : notifPermission === 'denied'
+                        ? 'Diblokir Browser'
+                        : notifPermission === 'unsupported'
+                          ? 'Hanya Banner Aplikasi'
+                          : 'Belum Diizinkan'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {isNotificationSupported() && notifPermission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={handleRequestNotifPermission}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Izinkan Notifikasi
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={testingReminder || !reminderEnabled}
+                    onClick={handleTestReminder}
+                    className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1"
+                  >
+                    <Bell className="h-3 w-3" />
+                    {testingReminder ? 'Mengirim...' : 'Tes Pengingat'}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
           </>
         )}  

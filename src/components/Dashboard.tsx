@@ -10,6 +10,9 @@ interface DashboardProps {
   kwhTariff?: number;
   activeTab?: 'dashboard' | 'prediction';
   onOpenPredictionTab?: () => void;
+  telegramEnabled?: boolean;
+  onSendTelegramSummary?: (period: 'weekly' | 'monthly') => Promise<void> | void;
+  isSendingSummary?: boolean;
 }
 
 export default function Dashboard({ 
@@ -17,7 +20,10 @@ export default function Dashboard({
   lowThreshold, 
   kwhTariff = 1444.7, 
   activeTab = 'dashboard',
-  onOpenPredictionTab
+  onOpenPredictionTab,
+  telegramEnabled = false,
+  onSendTelegramSummary,
+  isSendingSummary = false,
 }: DashboardProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [predictionBasis, setPredictionBasis] = useState<'overall' | '30d' | '7d'>('overall');
@@ -859,7 +865,13 @@ export default function Dashboard({
       </div>
 
       {/* Kartu Ringkasan Bulanan */}
-      <MonthlySummary mutations={mutations} kwhTariff={kwhTariff} />
+      <MonthlySummary
+        mutations={mutations}
+        kwhTariff={kwhTariff}
+        telegramEnabled={telegramEnabled}
+        onSendTelegramSummary={onSendTelegramSummary}
+        isSendingSummary={isSendingSummary}
+      />
       </>
       )}
 
