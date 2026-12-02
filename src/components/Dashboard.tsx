@@ -663,84 +663,84 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Main Remaining kWh Gauge */}
-        <div className={`p-5 rounded-2xl border transition-all ${
-          isLow 
-            ? 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900 text-rose-900 dark:text-rose-100' 
-            : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-100'
-        } md:col-span-2 shadow-sm`}>
-          <div className="flex items-start justify-between">
-            <div>
-              <span className="text-xs font-semibold tracking-wider capitalize opacity-85">
-                Sisa kWh Meter
-              </span>
-              <div className="text-4xl font-extrabold tracking-tight mt-1 flex items-baseline">
-                {currentKwh.toFixed(2)}
-                <span className="text-lg font-medium ml-1">kWh</span>
-              </div>
-              <div className="text-xs font-bold opacity-85 mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="bg-slate-950/10 dark:bg-white/10 px-2 py-0.5 rounded">Setara {formatRupiah(currentKwh * kwhTariff)}</span>
-                <span className="inline-flex items-center gap-1 bg-slate-950/10 dark:bg-white/10 px-2 py-0.5 rounded">
-                  <Calendar className="h-3 w-3 opacity-80" />
-                  Tgl Catat: {latestRecordDateTimeStr ?? '-'}
+      {/* Unified KPI Card: Sisa kWh Meter & Rata-Rata */}
+      <div className={`p-4 sm:p-5 rounded-2xl border transition-all shadow-sm hover:shadow-md ${
+        isLow
+          ? 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900 text-rose-900 dark:text-rose-100'
+          : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-100'
+      }`}>
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 items-stretch">
+          {/* Left: Sisa kWh Meter */}
+          <div className="flex flex-col justify-between min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[11px] sm:text-xs font-semibold tracking-wider capitalize opacity-85 block">
+                  Sisa kWh Meter
                 </span>
+                <div className="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1 flex items-baseline flex-wrap">
+                  {currentKwh.toFixed(2)}
+                  <span className="text-xs sm:text-lg font-medium ml-1">kWh</span>
+                </div>
+                <div className="text-[10px] sm:text-xs font-bold opacity-85 mt-1.5 flex items-center">
+                  <span className="inline-flex items-center gap-1 bg-slate-950/10 dark:bg-white/10 px-2 py-0.5 rounded">
+                    <Calendar className="h-3 w-3 opacity-80 shrink-0" />
+                    <span>{latestRecordDateTimeStr ?? '-'}</span>
+                  </span>
+                </div>
+              </div>
+              <div className={`p-2 sm:p-3 rounded-xl shrink-0 ${
+                isLow
+                  ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400'
+                  : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400'
+              }`}>
+                {isLow ? <AlertTriangle className="h-4 w-4 sm:h-6 sm:w-6 animate-pulse" /> : <Battery className="h-4 w-4 sm:h-6 sm:w-6" />}
               </div>
             </div>
-            <div className={`p-3 rounded-xl ${isLow ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400' : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400'}`}>
-              {isLow ? <AlertTriangle className="h-6 w-6 animate-pulse" /> : <Battery className="h-6 w-6" />}
+
+            {/* Battery level bar */}
+            <div className="mt-3 sm:mt-4">
+              <div className="h-2 w-full bg-slate-200/60 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${isLow ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                  style={{ width: `${batteryPercentage}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap justify-between gap-x-2 text-[10px] sm:text-[11px] font-medium opacity-75 mt-1.5">
+                <span>Batas Rendah: {lowThreshold} kWh</span>
+                <span>Kapasitas Acuan: 200 kWh</span>
+              </div>
             </div>
           </div>
 
-          {/* Battery level bar */}
-          <div className="mt-4">
-            <div className="h-2 w-full bg-slate-200/60 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div 
-                className={`h-full rounded-full transition-all duration-500 ${isLow ? 'bg-rose-500' : 'bg-emerald-500'}`}
-                style={{ width: `${batteryPercentage}%` }}
-              />
+          {/* Right: Rata-Rata */}
+          <div className="p-3 sm:p-4 bg-white/80 dark:bg-slate-900/80 border border-slate-200/60 dark:border-slate-800/80 rounded-xl flex flex-col justify-between text-slate-800 dark:text-slate-100 min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[11px] sm:text-xs font-semibold tracking-wider text-slate-500 dark:text-slate-400 block">
+                  Rata-Rata
+                </span>
+                <div className="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1 flex items-baseline flex-wrap">
+                  {overallAverageUsage.toFixed(2)}
+                  <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 ml-1">kWh/hari</span>
+                </div>
+              </div>
+              <div className="p-2 sm:p-3 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-xl shrink-0">
+                <Activity className="h-4 w-4 sm:h-6 sm:w-6 animate-pulse" />
+              </div>
             </div>
-            <div className="flex justify-between text-[11px] font-medium opacity-75 mt-1.5">
-              <span>Batas Rendah: {lowThreshold} kWh</span>
-              <span>Kapasitas Acuan: 200 kWh</span>
+
+            <div className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-3 flex items-center gap-1">
+              <span>≈ {formatRupiah(overallAverageUsage * kwhTariff)}/hari</span>
             </div>
           </div>
-
-          {isLow && (
-            <div className="mt-3 flex items-center gap-1.5 text-xs text-rose-700 dark:text-rose-300 bg-rose-100/50 dark:bg-rose-900/30 p-2 rounded-lg font-medium">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>Sisa saldo rendah! Telegram alert telah dikirim atau disiapkan.</span>
-            </div>
-          )}
         </div>
 
-        {/* Card: Rata-rata Penggunaan */}
-        <div className="p-5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col justify-between md:col-span-2 transition-all hover:shadow-md text-slate-800 dark:text-slate-100">
-          <div className="flex items-start justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-semibold tracking-wider capitalize text-slate-500 dark:text-slate-400">
-                Rata-rata Penggunaan
-              </span>
-              <div className="text-4xl font-extrabold tracking-tight mt-1 flex items-baseline">
-                {overallAverageUsage.toFixed(2)}
-                <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 ml-1">kWh/hari</span>
-              </div>
-              <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                <span>≈ {formatRupiah(overallAverageUsage * kwhTariff)}/hari</span>
-              </div>
-            </div>
-            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-xl">
-              <Activity className="h-6 w-6 animate-pulse" />
-            </div>
+        {isLow && (
+          <div className="mt-4 flex items-center gap-1.5 text-xs text-rose-700 dark:text-rose-300 bg-rose-100/60 dark:bg-rose-900/30 p-2.5 rounded-xl font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>Sisa saldo rendah! Telegram alert telah dikirim atau disiapkan.</span>
           </div>
-          
-          <div className="mt-4 pt-3 border-t border-slate-50 dark:border-slate-800/60">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Total Konsumsi: <span className="font-semibold text-slate-700 dark:text-slate-300">{overallAverageUsageStats.totalConsumption.toFixed(2)} kWh</span> ({overallAverageUsageStats.diffDays} hari sejak {overallAverageUsageStats.earliestDateStr})
-            </p>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Kartu Prediksi Token Habis di Dashboard */}
